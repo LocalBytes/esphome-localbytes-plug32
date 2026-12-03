@@ -42,5 +42,3 @@ This project is currently published with no specific licence:
 
 Unless otherwise stated, all code is &copy; Allport-IT LTD. All rights reserved.  
 "LocalBytes" and the LocalBytes Logo are &reg; of Allport-IT LTD.
-
-The `hlw8032` component in `components/` is ESPHome's own, with our changes in `components/hlw8032.patch`. It keeps ESPHome's licence, which is in `components/hlw8032.licence`.

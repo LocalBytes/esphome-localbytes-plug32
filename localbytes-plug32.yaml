@@ -11,7 +11,7 @@ substitutions:
 esphome:
   name: "${name}"
   friendly_name: "${friendly_name}"
-  min_version: 2026.11.1
+  min_version: 2026.12.0
   name_add_mac_suffix: true
   project:
     name: localbytes.plug32
@@ -22,13 +22,6 @@ esp32:
   flash_frequency: 40MHz
   framework:
     type: esp-idf
-
-# hlw8032 with a power factor tolerance; see components/hlw8032.patch.
-external_components:
-  - source:
-      type: local
-      path: components
-    components: [hlw8032]
 
 factory_reset:
 
