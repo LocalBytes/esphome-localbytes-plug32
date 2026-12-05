@@ -1,0 +1,41 @@
+select:
+  - platform: template
+    name: "Power On State"
+    id: power_on_state
+    icon: "mdi:power-settings"
+    entity_category: config
+    web_server:
+      sorting_weight: 10
+
+    setup_priority: 850 # Higher priority than the relay (800).
+    options:
+      # Follows the `default_state` substitution, so a YAML change applies even after a runtime choice.
+      - &power_on_default >-
+        Default (${ {
+            "ALWAYS_OFF": "Off",
+            "ALWAYS_ON": "On",
+            "RESTORE_DEFAULT_OFF": "Restore Previous",
+            "RESTORE_DEFAULT_ON": "Restore Previous",
+            "RESTORE_INVERTED_DEFAULT_OFF": "Restore Toggled",
+            "RESTORE_INVERTED_DEFAULT_ON": "Restore Toggled"
+        }[default_state | default("RESTORE_DEFAULT_OFF")] })
+      - "Off"
+      - "On"
+      - "Restore Previous"
+      - "Restore Toggled"
+    initial_option: *power_on_default
+    optimistic: true
+    restore_value: true
+    on_value:
+      - lambda: |-
+          using namespace esphome::switch_;
+          static const SwitchRestoreMode MODES[] = {
+              SWITCH_${default_state | default("RESTORE_DEFAULT_OFF")},
+              SWITCH_ALWAYS_OFF,
+              SWITCH_ALWAYS_ON,
+              SWITCH_RESTORE_DEFAULT_OFF,
+              SWITCH_RESTORE_INVERTED_DEFAULT_OFF,
+          };
+          // Keep the storage bits that code generation added to the relay's mode.
+          auto storage = id(relay)->restore_mode & RESTORE_MODE_STORAGE_MASK;
+          id(relay)->set_restore_mode(static_cast<SwitchRestoreMode>(MODES[i] | storage));

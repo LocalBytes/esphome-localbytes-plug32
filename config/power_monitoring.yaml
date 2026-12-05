@@ -1,0 +1,103 @@
+substitutions:
+  throttle_average: 5s
+  voltage_divider: "2.0"
+  current_resistor: "1.0" # mΩ
+
+external_components:
+  - source:
+      type: local
+      path: components # Relative to the top level config file, not this one.
+    components:
+     - hlw8032 # ESPHome@dev + components/hlw8032.patch
+
+uart:
+  rx_pin: GPIO20
+  tx_pin: GPIO21
+  baud_rate: 4800
+  parity: EVEN
+
+number:
+  - platform: template
+    name: "Voltage Divider"
+    id: voltage_divider_number
+    icon: "mdi:tune"
+    entity_category: config
+    web_server:
+      sorting_weight: 40
+    unit_of_measurement: "x"
+    min_value: 1.5
+    max_value: 2.5
+    step: 0.001
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: ${voltage_divider}
+    on_value:
+      - lambda: id(power_monitor).set_voltage_divider(x);
+
+  - platform: template
+    name: "Current Resistor"
+    id: current_resistor_number
+    icon: "mdi:tune"
+    entity_category: config
+    web_server:
+      sorting_weight: 30
+    unit_of_measurement: "mΩ"
+    min_value: 0.5
+    max_value: 2.0
+    step: 0.001
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: ${current_resistor}
+    on_value:
+      - lambda: id(power_monitor).set_current_resistor(x / 1000.0f);
+
+sensor:
+  - platform: hlw8032
+    id: power_monitor
+    voltage_divider: ${voltage_divider}
+    current_resistor: ${current_resistor}mohm
+    voltage:
+      name: "Voltage"
+      id: voltage
+      filters:
+        - throttle_average: ${throttle_average}
+    current:
+      name: "Current"
+      id: current
+      filters:
+        - throttle_average: ${throttle_average}
+    power:
+      name: "Power"
+      id: power
+      filters:
+        - throttle_average: ${throttle_average}
+    apparent_power:
+      name: "Power (Apparent)"
+      filters:
+        - throttle_average: ${throttle_average}
+    power_factor:
+      name: "Power Factor"
+      filters:
+        - throttle_average: ${throttle_average}
+
+  # The HLW8032 has no energy counter, so energy is integrated from power on the plug.
+  - platform: integration
+    name: "Energy"
+    sensor: power
+    time_unit: h
+    integration_method: trapezoid
+    restore: true
+    unit_of_measurement: Wh
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+
+  - platform: total_daily_energy
+    name: "Energy (Daily)"
+    device_class: energy
+    power_id: power
+    filters:
+      - multiply: 0.001
+    unit_of_measurement: kWh

@@ -1,0 +1,22 @@
+sensor:
+  - platform: adc
+    id: adc_sensor
+    pin: GPIO4
+    update_interval: 30s
+    attenuation: 12db
+
+  - platform: resistance
+    id: resistance_sensor
+    sensor: adc_sensor
+    configuration: DOWNSTREAM
+    resistor: 15.8k
+
+  - platform: ntc
+    sensor: resistance_sensor
+    name: "Temperature"
+    id: temperature
+    entity_category: diagnostic
+    calibration:
+      b_constant: 3950
+      reference_resistance: 100k
+      reference_temperature: 25°C
