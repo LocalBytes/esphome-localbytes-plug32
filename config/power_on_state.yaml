@@ -7,7 +7,7 @@ select:
     web_server:
       sorting_weight: 10
 
-    setup_priority: 850 # Higher priority than the relay (800).
+    setup_priority: 850  # Higher priority than the relay (800).
     options:
       # Follows the `default_state` substitution, so a YAML change applies even after a runtime choice.
       - &power_on_default >-
