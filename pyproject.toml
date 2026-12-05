@@ -1,0 +1,21 @@
+[project]
+name = "esphome-localbytes-plug32"
+version = "0.0.0"
+readme = "README.md"
+requires-python = ">=3.13"
+
+authors = [
+    { name = "LocalBytes", email = "hello@mylocalbytes.com" }
+]
+
+dependencies = [
+    "esphome>=2026.11.1",
+    "yamllint~=1.38",
+]
+
+[tool.uv]
+package = false
+
+# Intel Macs can't resolve due to aioesphomeapi capping cryptography.
+# See: https://github.com/esphome/aioesphomeapi/issues/2022
+environments = ["sys_platform != 'darwin' or platform_machine != 'x86_64'"]
