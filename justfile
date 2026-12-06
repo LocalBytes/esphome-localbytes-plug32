@@ -9,18 +9,26 @@ export TZ := "Etc/UTC"
 default:
     @just --list
 
+[arg("config", long, short)]
 lint config=config:
+    uv run ty check scripts
     uv run yamllint .
     uv run esphome config {{config}}
 
+[arg("config", long, short)]
 build config=config:
     uv run esphome compile {{config}}
 
+[arg("config", long, short)]
+[arg("device", long, short)]
 run device=device config=config:
     uv run esphome run {{config}} --device {{device}}
 
+[arg("config", long, short)]
+[arg("device", long, short)]
 logs device=device config=config:
     uv run esphome logs {{config}} --device {{device}}
 
+[arg("config", long, short)]
 clean config=config:
     uv run esphome clean {{config}}
