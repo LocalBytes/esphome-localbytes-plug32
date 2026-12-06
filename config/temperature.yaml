@@ -49,6 +49,7 @@ number:
   - platform: template
     id: temperature_overheat_limit
     name: "Temperature Overheat Limit"
+    icon: "mdi:thermometer-high"
     entity_category: "config"
     web_server:
       sorting_weight: 45

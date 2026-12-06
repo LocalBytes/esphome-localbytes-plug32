@@ -102,6 +102,7 @@ binary_sensor:
       number: GPIO19
       mode: INPUT_PULLUP
       inverted: true
+    icon: "mdi:radiobox-marked"
     on_click:
       - if:
           condition:
