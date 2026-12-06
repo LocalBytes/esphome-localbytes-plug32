@@ -13,6 +13,7 @@ default:
 lint config=config:
     uv run ty check scripts
     uv run yamllint .
+    uv run python scripts/check_key_order.py
     uv run esphome config {{config}}
 
 [arg("config", long, short)]
