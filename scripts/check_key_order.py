@@ -25,7 +25,6 @@ TOP_LEVEL_ORDER = [
     ["logger"],
     ["api"],
     ["ota"],
-    [],
 ]
 
 KEY_ORDER = [
@@ -33,6 +32,13 @@ KEY_ORDER = [
         "platform",
         "id",
         "name",
+        "pin",
+        "sensor",
+        "power_id",
+        "lambda",
+        "condition",
+    ],
+    [
         "icon",
         "internal",
         "disabled_by_default",
@@ -41,7 +47,6 @@ KEY_ORDER = [
         "web_server",
         "setup_priority",
     ],
-    ["condition"],
     [
         "unit_of_measurement",
         "device_class",
@@ -51,7 +56,6 @@ KEY_ORDER = [
         "expire_after",
     ],
     ["update_interval"],
-    ["lambda"],
     ["then", "else", "filters", "on_*"],
 ]
 
@@ -127,7 +131,8 @@ def check(node: MappingNode, order: list[list[str]], path: Path) -> Iterator[Vio
         after = kept[pos - 1] if pos else None
         before = kept[pos] if pos < len(kept) else None
         low = 0 if after is None else listed[after][0]
-        high = len(order) - 1 if before is None else listed[before][0]
+        # Past the last listed key, any unlisted key may follow.
+        high = len(order) if before is None else listed[before][0]
         if i not in listed and low < high:
             continue
         yield Violation(

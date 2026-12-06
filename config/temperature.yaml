@@ -12,9 +12,9 @@ sensor:
     resistor: 15.8k
 
   - platform: ntc
-    sensor: resistance_sensor
-    name: "Temperature"
     id: temperature
+    name: "Temperature"
+    sensor: resistance_sensor
     entity_category: diagnostic
     calibration:
       b_constant: 3950

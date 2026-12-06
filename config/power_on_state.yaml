@@ -1,7 +1,7 @@
 select:
   - platform: template
-    name: "Power On State"
     id: power_on_state
+    name: "Power On State"
     icon: "mdi:power-settings"
     entity_category: config
     web_server:

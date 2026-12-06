@@ -31,11 +31,14 @@ factory_reset:
 web_server:
   version: 3
 
-logger:
+wifi:
+  ap: {}
+  on_connect:
+    output.turn_on: wifi_led
+  on_disconnect:
+    output.turn_off: wifi_led
 
-ota:
-  - platform: esphome
-    allow_partition_access: true
+logger:
 
 api:
   on_client_connected:
@@ -51,19 +54,16 @@ api:
         then:
           - esp32_ble_tracker.stop_scan:
 
+ota:
+  - platform: esphome
+    allow_partition_access: true
+
 improv_ble:
   authorizer: button_sensor
   status_indicator: wifi_led
 
 dashboard_import:
   package_import_url: github://LocalBytes/esphome-localbytes-plug32/localbytes-plug32.yaml@main
-
-wifi:
-  ap: {}
-  on_connect:
-    output.turn_on: wifi_led
-  on_disconnect:
-    output.turn_off: wifi_led
 
 network:
   enable_ipv6: true
@@ -97,11 +97,11 @@ output:
 binary_sensor:
   - platform: gpio
     id: button_sensor
+    name: "Button"
     pin:
       number: GPIO19
       mode: INPUT_PULLUP
       inverted: true
-    name: "Button"
     on_click:
       - if:
           condition:
@@ -114,22 +114,22 @@ binary_sensor:
 
 switch:
   - platform: gpio
-    name: None
-    icon: "mdi:${main_icon}"
-    pin: GPIO6
     id: relay
-    # Overridden at boot by the Power On State select.
-    restore_mode: RESTORE_DEFAULT_OFF
+    name: None
+    pin: GPIO6
+    icon: "mdi:${main_icon}"
     web_server:
       sorting_weight: 10
+    # Overridden at boot by the Power On State select.
+    restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
       output.turn_on: relay_led
     on_turn_off:
       output.turn_off: relay_led
 
   - platform: template
-    name: "Button Control"
     id: button_control
+    name: "Button Control"
     icon: "mdi:gesture-tap-button"
     entity_category: config
     web_server:

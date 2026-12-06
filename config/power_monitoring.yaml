@@ -18,8 +18,8 @@ uart:
 
 number:
   - platform: template
-    name: "Voltage Divider"
     id: voltage_divider_number
+    name: "Voltage Divider"
     icon: "mdi:tune"
     entity_category: config
     web_server:
@@ -36,8 +36,8 @@ number:
       - lambda: id(power_monitor).set_voltage_divider(x);
 
   - platform: template
-    name: "Current Resistor"
     id: current_resistor_number
+    name: "Current Resistor"
     icon: "mdi:tune"
     entity_category: config
     web_server:
@@ -59,18 +59,18 @@ sensor:
     voltage_divider: ${voltage_divider}
     current_resistor: ${current_resistor}mohm
     voltage:
-      name: "Voltage"
       id: voltage
+      name: "Voltage"
       filters:
         - throttle_average: ${throttle_average}
     current:
-      name: "Current"
       id: current
+      name: "Current"
       filters:
         - throttle_average: ${throttle_average}
     power:
-      name: "Power"
       id: power
+      name: "Power"
       filters:
         - throttle_average: ${throttle_average}
     apparent_power:
@@ -96,8 +96,8 @@ sensor:
 
   - platform: total_daily_energy
     name: "Energy (Daily)"
-    device_class: energy
     power_id: power
+    unit_of_measurement: kWh
+    device_class: energy
     filters:
       - multiply: 0.001
-    unit_of_measurement: kWh
