@@ -1,12 +1,17 @@
 ## Unreleased
 
-### Changed
-- Configuration is now split into separate YAML files.
+### Added
+- Temperature Overheat Protection: 
+  - If the plugs temperature exceeds the Temperature Overheat Limit, the relay turns off.
+  - The relay can't be turned back on until the temperature has stayed below the limit for 60 seconds.
 - Development tooling:
   - Added `pyproject.toml` to pin ESPHome and yamllint.
   - Added justfile for `lint`, `build`, `run`, `logs` and `clean` recipes.
   - Added script to check order of keys, for consistency
-  - Recipes pass any arguments after `--` on to ESPHome, e.g. `just run -d <host> -- --no-logs`.
+
+### Changed
+- Temperature readings now collected every 10 seconds (was 30), averaging 3 samples per reading.
+- Split configuration into separate YAML files.
 
 ## [0.2.0](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.1...v0.2.0) (2026-12-04)
 

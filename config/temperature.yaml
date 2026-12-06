@@ -1,22 +1,67 @@
 sensor:
   - platform: adc
-    id: adc_sensor
+    id: temperature_adc_sensor
     pin: GPIO4
-    update_interval: 30s
+    update_interval: 10s
     attenuation: 12db
+    samples: 3
 
   - platform: resistance
-    id: resistance_sensor
-    sensor: adc_sensor
+    id: temperature_resistance_sensor
+    sensor: temperature_adc_sensor
     configuration: DOWNSTREAM
     resistor: 15.8k
 
   - platform: ntc
     id: temperature
     name: "Temperature"
-    sensor: resistance_sensor
-    entity_category: diagnostic
+    sensor: temperature_resistance_sensor
     calibration:
       b_constant: 3950
       reference_resistance: 100k
       reference_temperature: 25°C
+    entity_category: "diagnostic"
+    web_server:
+      sorting_weight: 20
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    accuracy_decimals: 0
+
+binary_sensor:
+  - platform: template
+    id: temperature_overheat
+    name: "Temperature Overheat"
+    lambda: 'return id(temperature).state > id(temperature_overheat_limit).state;'
+    entity_category: "diagnostic"
+    web_server:
+      sorting_weight: 30
+    device_class: "problem"
+    filters:
+      - delayed_off: 60s
+    on_press:
+      - logger.log:
+          level: WARN
+          format: "Overheat! %.0f exceeds %.0f"
+          args: ['id(temperature).state', 'id(temperature_overheat_limit).state']
+      - switch.turn_off: relay
+
+number:
+  - platform: template
+    id: temperature_overheat_limit
+    name: "Temperature Overheat Limit"
+    entity_category: "config"
+    web_server:
+      sorting_weight: 45
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+
+    mode: box
+    # Matches Tasmota's default
+    # See: https://tasmota.github.io/docs/Commands/#setoption42
+    initial_value: 90
+    min_value: 0
+    max_value: 120
+    step: 5
+
+    optimistic: true
+    restore_value: true

@@ -123,9 +123,18 @@ switch:
     # Overridden at boot by the Power On State select.
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
-      output.turn_on: relay_led
+      - output.turn_on: relay_led
+      - if:
+          condition:
+            binary_sensor.is_on: temperature_overheat
+          then:
+            - logger.log:
+                level: WARN
+                format: "Overheat! %.0f exceeds %.0f"
+                args: ['id(temperature).state', 'id(temperature_overheat_limit).state']
+            - switch.turn_off: relay
     on_turn_off:
-      output.turn_off: relay_led
+      - output.turn_off: relay_led
 
   - platform: template
     id: button_control
