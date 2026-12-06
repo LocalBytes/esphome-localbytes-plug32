@@ -17,19 +17,19 @@ lint config=config:
     uv run esphome config {{config}}
 
 [arg("config", long, short)]
-build config=config:
-    uv run esphome compile {{config}}
+build config=config *args:
+    uv run esphome compile {{config}} {{args}}
 
 [arg("config", long, short)]
 [arg("device", long, short)]
-run device=device config=config:
-    uv run esphome run {{config}} --device {{device}}
+run device=device config=config *args:
+    uv run esphome run {{config}} --device {{device}} {{args}}
 
 [arg("config", long, short)]
 [arg("device", long, short)]
-logs device=device config=config:
-    uv run esphome logs {{config}} --device {{device}}
+logs device=device config=config *args:
+    uv run esphome logs {{config}} --device {{device}} {{args}}
 
 [arg("config", long, short)]
-clean config=config:
-    uv run esphome clean {{config}}
+clean config=config *args:
+    uv run esphome clean {{config}} {{args}}

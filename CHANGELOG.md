@@ -6,6 +6,7 @@
   - Added `pyproject.toml` to pin ESPHome and yamllint.
   - Added justfile for `lint`, `build`, `run`, `logs` and `clean` recipes.
   - Added script to check order of keys, for consistency
+  - Recipes pass any arguments after `--` on to ESPHome, e.g. `just run -d <host> -- --no-logs`.
 
 ## [0.2.0](https://github.com/LocalBytes/esphome-localbytes-plug32/compare/v0.1.1...v0.2.0) (2026-12-04)
 
