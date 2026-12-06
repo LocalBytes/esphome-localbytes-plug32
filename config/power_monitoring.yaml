@@ -6,7 +6,7 @@ substitutions:
 external_components:
   - source:
       type: local
-      path: components  # Relative to the top level config file, not this one.
+      path: ../components
     components:
       - hlw8032  # ESPHome@dev + components/hlw8032.patch
 
