@@ -20,6 +20,14 @@ esp32:
   framework:
     type: esp-idf
 
+external_components:
+  - source:
+      type: local
+      path: ./components
+    components:
+      - hlw8032  # ESPHome@dev + components/hlw8032.patch
+      - improv_ble  # ESPHome 2026.11.2 + components/improv_ble.patch
+
 packages:
   power_monitoring: !include config/power_monitoring.yaml
   power_on_state: !include config/power_on_state.yaml
@@ -59,7 +67,7 @@ ota:
     allow_partition_access: true
 
 improv_ble:
-  authorizer: button_sensor
+  authorizer: true
   status_indicator: wifi_led
 
 dashboard_import:
@@ -83,13 +91,13 @@ bluetooth_proxy:
 
 output:
   - platform: gpio
-    id: relay_led
+    id: relay_led  # Relay LED (Red)
     pin:
       number: GPIO18
       inverted: true
 
   - platform: gpio
-    id: wifi_led
+    id: wifi_led  # Wi-Fi LED (Blue)
     pin:
       number: GPIO10
       inverted: true
@@ -106,9 +114,15 @@ binary_sensor:
     on_click:
       - if:
           condition:
-            switch.is_on: button_control
+            improv_ble.expecting_authorization:
           then:
-            - switch.toggle: relay
+            - improv_ble.authorize:
+          else:
+            - if:
+                condition:
+                  switch.is_on: button_control
+                then:
+                  - switch.toggle: relay
 
   - platform: status
     name: "Server Status"

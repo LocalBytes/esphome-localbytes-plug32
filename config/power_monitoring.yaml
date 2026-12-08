@@ -3,13 +3,6 @@ substitutions:
   voltage_divider: "2.0"
   current_resistor: "1.0"  # mΩ
 
-external_components:
-  - source:
-      type: local
-      path: ../components
-    components:
-      - hlw8032  # ESPHome@dev + components/hlw8032.patch
-
 uart:
   rx_pin: GPIO20
   tx_pin: GPIO21
