@@ -1,0 +1,247 @@
+From b17a861354081d2c922f7164f17472a94b212b52 Mon Sep 17 00:00:00 2001
+From: Adam Allport <adam@allport.me.uk>
+Date: Tue, 8 Dec 2026 15:38:59 +0000
+Subject: [PATCH] [improv_ble] Add authorizer: true, with an
+ expecting_authorization condition and authorize action
+
+---
+ esphome/components/improv_ble/__init__.py     | 36 ++++++++++++--
+ .../improv_ble/improv_ble_component.cpp       | 48 ++++++++++++-------
+ .../improv_ble/improv_ble_component.h         | 21 +++++++-
+ 3 files changed, 83 insertions(+), 22 deletions(-)
+
+diff --git a/esphome/components/improv_ble/__init__.py b/esphome/components/improv_ble/__init__.py
+index b60211e..f78cbe2 100644
+--- a/esphome/components/improv_ble/__init__.py
++++ b/esphome/components/improv_ble/__init__.py
+@@ -4,7 +4,7 @@ from esphome.components import binary_sensor, improv_base, output
+ from esphome.components.const import CONF_ON_STOP
+ import esphome.config_validation as cv
+ from esphome.const import CONF_ID, CONF_ON_START, CONF_ON_STATE, PLATFORM_ESP32
+-from esphome.core import CORE
++from esphome.core import CORE, ID
+ from esphome.types import ConfigType
+ 
+ # The BLE GATT server component that hosts the Improv service, per target
+@@ -53,6 +53,14 @@ State = improv_ns.enum("State")
+ 
+ improv_ble_ns = cg.esphome_ns.namespace("improv_ble")
+ ImprovBLEComponent = improv_ble_ns.class_("ImprovBLEComponent", cg.Component)
++ExpectingAuthorizationCondition = improv_ble_ns.class_(
++    "ExpectingAuthorizationCondition",
++    automation.Condition,
++    cg.Parented.template(ImprovBLEComponent),
++)
++AuthorizeAction = improv_ble_ns.class_(
++    "AuthorizeAction", automation.Action, cg.Parented.template(ImprovBLEComponent)
++)
+ 
+ _STATE_PARAMS = [(State, "state"), (Error, "error")]
+ _NOT_FAILED = "!{parent}->is_failed()"
+@@ -89,8 +97,9 @@ CONFIG_SCHEMA = cv.All(
+     cv.Schema(
+         {
+             cv.GenerateID(): cv.declare_id(ImprovBLEComponent),
++            # true: only the improv_ble.authorize action authorizes. false: as none.
+             cv.Required(CONF_AUTHORIZER): cv.Any(
+-                cv.none, cv.use_id(binary_sensor.BinarySensor)
++                cv.none, cv.boolean, cv.use_id(binary_sensor.BinarySensor)
+             ),
+             cv.Optional(CONF_STATUS_INDICATOR): cv.use_id(output.BinaryOutput),
+             cv.Optional(
+@@ -135,9 +144,30 @@ async def to_code(config: ConfigType) -> None:
+ 
+     cg.add(var.set_wifi_timeout(config[CONF_WIFI_TIMEOUT]))
+ 
+-    await cg.add_variable(var.set_authorizer_binary_sensor, config.get(CONF_AUTHORIZER))
++    authorizer = config[CONF_AUTHORIZER]
++    if authorizer is not None and authorizer is not False:
++        cg.add(var.set_requires_authorization(True))
++    if isinstance(authorizer, ID):
++        await cg.add_variable(var.set_authorizer_binary_sensor, authorizer)
+     await cg.add_variable(var.set_status_indicator, config.get(CONF_STATUS_INDICATOR))
+ 
+     if any(config.get(entry.conf_key) for entry in _CALLBACK_AUTOMATIONS):
+         cg.add_define("USE_IMPROV_BLE_STATE_CALLBACK")
+     await automation.build_callback_automations(var, config, _CALLBACK_AUTOMATIONS)
++
++
++IMPROV_BLE_ID_SCHEMA = automation.maybe_simple_id(
++    {cv.GenerateID(): cv.use_id(ImprovBLEComponent)}
++)
++
++automation.register_parented_condition(
++    "improv_ble.expecting_authorization",
++    ExpectingAuthorizationCondition,
++    IMPROV_BLE_ID_SCHEMA,
++)
++automation.register_parented_action(
++    "improv_ble.authorize",
++    AuthorizeAction,
++    IMPROV_BLE_ID_SCHEMA,
++    synchronous=True,
++)
+diff --git a/esphome/components/improv_ble/improv_ble_component.cpp b/esphome/components/improv_ble/improv_ble_component.cpp
+index 2c0f828..74c9c87 100644
+--- a/esphome/components/improv_ble/improv_ble_component.cpp
++++ b/esphome/components/improv_ble/improv_ble_component.cpp
+@@ -163,30 +163,25 @@ void ImprovBLEComponent::loop() {
+       }
+       break;
+     case improv::STATE_AWAITING_AUTHORIZATION: {
+-#ifdef USE_BINARY_SENSOR
+-      if (this->authorizer_binary_sensor_ == nullptr ||
++      if (!this->requires_authorization_ ||
+           (this->authorized_start_ != 0 && ((now - this->authorized_start_) < this->authorized_duration_))) {
+         this->set_state_(improv::STATE_AUTHORIZED);
+       } else {
+         if (!this->check_identify_())
+-          this->set_status_indicator_state_(true);
++          this->set_status_indicator_state_(!this->authorized_by_action_() || this->is_expecting_authorization());
+       }
+-#else
+-      this->set_state_(improv::STATE_AUTHORIZED);
+-#endif
+       this->check_wifi_connection_();
+       break;
+     }
+     case improv::STATE_AUTHORIZED: {
+-#ifdef USE_BINARY_SENSOR
+-      if (this->authorizer_binary_sensor_ != nullptr && now - this->authorized_start_ > this->authorized_duration_) {
++      if (this->requires_authorization_ && now - this->authorized_start_ > this->authorized_duration_) {
+         ESP_LOGD(TAG, "Authorization timeout");
+         this->set_state_(improv::STATE_AWAITING_AUTHORIZATION);
+         return;
+       }
+-#endif
+       if (!this->check_identify_()) {
+-        this->set_status_indicator_state_((now % 1000) < 500);
++        this->set_status_indicator_state_((now % 1000) < 500 &&
++                                          (!this->authorized_by_action_() || this->has_client_()));
+       }
+       this->check_wifi_connection_();
+       break;
+@@ -344,6 +339,8 @@ void ImprovBLEComponent::dump_config() {
+ #ifdef USE_BINARY_SENSOR
+   LOG_BINARY_SENSOR("  ", "Authorizer", this->authorizer_binary_sensor_);
+ #endif
++  if (this->authorized_by_action_())
++    ESP_LOGCONFIG(TAG, "  Authorizer: improv_ble.authorize");
+ #ifdef USE_OUTPUT
+   ESP_LOGCONFIG(TAG, "  Status Indicator: '%s'", YESNO(this->status_indicator_ != nullptr));
+ #endif
+@@ -424,10 +421,8 @@ void ImprovBLEComponent::process_incoming_data_() {
+ void ImprovBLEComponent::on_wifi_connect_timeout_() {
+   this->set_error_(improv::ERROR_UNABLE_TO_CONNECT);
+   this->set_state_(improv::STATE_AUTHORIZED);
+-#ifdef USE_BINARY_SENSOR
+-  if (this->authorizer_binary_sensor_ != nullptr)
++  if (this->requires_authorization_)
+     this->authorized_start_ = millis();
+-#endif
+   ESP_LOGW(TAG, "Timed out while connecting to Wi-Fi network");
+   wifi::global_wifi_component->clear_sta();
+ }
+@@ -541,15 +536,34 @@ void ImprovBLEComponent::release_advertising_() {
+ }
+ 
+ improv::State ImprovBLEComponent::get_initial_state_() const {
++  return this->requires_authorization_ ? improv::STATE_AWAITING_AUTHORIZATION : improv::STATE_AUTHORIZED;
++}
++
++bool ImprovBLEComponent::has_client_() const { return global_ble_server->get_connected_client_count() != 0; }
++
++bool ImprovBLEComponent::authorized_by_action_() const {
++  // authorizer: true. Nothing on the device asks to be authorized, so the status indicator waits for a client.
+ #ifdef USE_BINARY_SENSOR
+-  // If we have an authorizer, start in awaiting authorization state
+-  return this->authorizer_binary_sensor_ == nullptr ? improv::STATE_AUTHORIZED : improv::STATE_AWAITING_AUTHORIZATION;
++  return this->requires_authorization_ && this->authorizer_binary_sensor_ == nullptr;
+ #else
+-  // No binary_sensor support = no authorizer possible, start as authorized
+-  return improv::STATE_AUTHORIZED;
++  return this->requires_authorization_;
+ #endif
+ }
+ 
++bool ImprovBLEComponent::is_expecting_authorization() const {
++  return this->state_ == improv::STATE_AWAITING_AUTHORIZATION && this->has_client_();
++}
++
++void ImprovBLEComponent::authorize() {
++  if (this->state_ != improv::STATE_AWAITING_AUTHORIZATION && this->state_ != improv::STATE_AUTHORIZED) {
++    ESP_LOGD(TAG, "Not awaiting authorization; authorize ignored");
++    return;
++  }
++  ESP_LOGD(TAG, "Authorized");
++  this->authorized_start_ = millis();
++  this->identify_start_ = 0;
++}
++
+ ImprovBLEComponent *global_improv_component = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+ 
+ }  // namespace esphome::improv_ble
+diff --git a/esphome/components/improv_ble/improv_ble_component.h b/esphome/components/improv_ble/improv_ble_component.h
+index 1539974..d5044c8 100644
+--- a/esphome/components/improv_ble/improv_ble_component.h
++++ b/esphome/components/improv_ble/improv_ble_component.h
+@@ -8,9 +8,7 @@
+ #include "esphome/components/improv_base/improv_base.h"
+ #include "esphome/components/wifi/wifi_component.h"
+ 
+-#ifdef USE_IMPROV_BLE_STATE_CALLBACK
+ #include "esphome/core/automation.h"
+-#endif
+ 
+ #ifdef USE_BINARY_SENSOR
+ #include "esphome/components/binary_sensor/binary_sensor.h"
+@@ -63,6 +61,11 @@ class ImprovBLEComponent final : public Component, public improv_base::ImprovBas
+ #ifdef USE_OUTPUT
+   void set_status_indicator(output::BinaryOutput *status_indicator) { this->status_indicator_ = status_indicator; }
+ #endif
++  void set_requires_authorization(bool requires_authorization) {
++    this->requires_authorization_ = requires_authorization;
++  }
++  bool is_expecting_authorization() const;
++  void authorize();
+   void set_identify_duration(uint32_t identify_duration) { this->identify_duration_ = identify_duration; }
+   void set_authorized_duration(uint32_t authorized_duration) { this->authorized_duration_ = authorized_duration; }
+ 
+@@ -86,6 +89,7 @@ class ImprovBLEComponent final : public Component, public improv_base::ImprovBas
+   improv::State state_{improv::STATE_STOPPED};
+   improv::Error error_state_{improv::ERROR_NONE};
+   bool should_start_{false};
++  bool requires_authorization_{false};
+   bool setup_complete_{false};
+   bool status_indicator_state_{false};
+   bool advertising_device_name_{false};
+@@ -108,6 +112,8 @@ class ImprovBLEComponent final : public Component, public improv_base::ImprovBas
+ 
+   uint32_t last_name_adv_time_{0};
+   void set_status_indicator_state_(bool state);
++  bool has_client_() const;
++  bool authorized_by_action_() const;
+   void update_advertising_type_();
+   void request_advertising_();
+   void release_advertising_();
+@@ -126,6 +132,17 @@ class ImprovBLEComponent final : public Component, public improv_base::ImprovBas
+ #endif
+ };
+ 
++template<typename... Ts>
++class ExpectingAuthorizationCondition final : public Condition<Ts...>, public Parented<ImprovBLEComponent> {
++ public:
++  bool check(const Ts &...) override { return this->parent_->is_expecting_authorization(); }
++};
++
++template<typename... Ts> class AuthorizeAction final : public Action<Ts...>, public Parented<ImprovBLEComponent> {
++ public:
++  void play(const Ts &...) override { this->parent_->authorize(); }
++};
++
+ // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+ extern ImprovBLEComponent *global_improv_component;
+ 
+-- 
+2.56.0.windows.3
+
