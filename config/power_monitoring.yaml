@@ -9,9 +9,21 @@ uart:
   baud_rate: 4800
   parity: EVEN
 
+factory_test:
+  ssid: LOCALBYTES_230
+  reference_voltage: 230V
+  reference_power: ${ 230 ** 2 / 560 }
+  power_monitor_id: power_monitor
+  button_id: push_button
+  relay_id: relay
+  pass_led_id: wifi_led
+  fail_led_id: relay_led
+  voltage_divider_id: voltage_divider
+  current_resistor_id: current_resistor
+
 number:
   - platform: template
-    id: voltage_divider_number
+    id: voltage_divider
     name: "Voltage Divider"
     icon: "mdi:tune"
     entity_category: config
@@ -29,7 +41,7 @@ number:
       - lambda: id(power_monitor).set_voltage_divider(x);
 
   - platform: template
-    id: current_resistor_number
+    id: current_resistor
     name: "Current Resistor"
     icon: "mdi:tune"
     entity_category: config
@@ -37,7 +49,7 @@ number:
       sorting_weight: 30
     unit_of_measurement: "mΩ"
     min_value: 0.5
-    max_value: 2.0
+    max_value: 1.5
     step: 0.001
     mode: box
     optimistic: true

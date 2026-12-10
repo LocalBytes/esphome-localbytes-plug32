@@ -27,6 +27,7 @@ external_components:
     components:
       - hlw8032  # ESPHome@dev + components/hlw8032.patch
       - improv_ble  # ESPHome 2026.11.2 + components/improv_ble.patch
+      - factory_test  # Custom component
 
 packages:
   power_monitoring: !include config/power_monitoring.yaml
@@ -104,7 +105,7 @@ output:
 
 binary_sensor:
   - platform: gpio
-    id: button_sensor
+    id: push_button
     name: "Button"
     pin:
       number: GPIO19
@@ -120,7 +121,10 @@ binary_sensor:
           else:
             - if:
                 condition:
-                  switch.is_on: button_control
+                  and:
+                    - not:
+                        factory_test.is_active:
+                    - switch.is_on: button_control
                 then:
                   - switch.toggle: relay
 
