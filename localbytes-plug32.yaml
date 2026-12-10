@@ -54,8 +54,14 @@ api:
           - esp32_ble_tracker.stop_scan:
 
 improv_ble:
+  id: improv_ble_id
   authorizer: button_sensor
   status_indicator: wifi_led
+
+globals:
+  - id: auth_press_flag
+    type: bool
+    initial_value: "false"
 
 dashboard_import:
   package_import_url: github://LocalBytes/esphome-localbytes-plug32/localbytes-plug32.yaml@main
@@ -189,12 +195,16 @@ binary_sensor:
       mode: INPUT_PULLUP
       inverted: true
     name: "Button"
+    on_press:
+      - lambda: id(auth_press_flag) = (id(improv_ble_id)->get_improv_state() == improv::STATE_AWAITING_AUTHORIZATION);
     on_click:
       - if:
           condition:
-            switch.is_on: button_control
+            - lambda: return !id(auth_press_flag);
+            - switch.is_on: button_control
           then:
             - switch.toggle: relay
+      - lambda: id(auth_press_flag) = false;
 
   - platform: status
     name: "Server Status"
