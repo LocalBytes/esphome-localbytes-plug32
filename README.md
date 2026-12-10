@@ -35,9 +35,6 @@ The Plug32 doesn't need calibrating. If it reads consistently high or low agains
 
 ## Licence
 
-The `hlw8032` component in `components/` is ESPHome's own, taken from the `dev` branch of [esphome/esphome](https://github.com/esphome/esphome), with our changes in `components/hlw8032.patch`.
-It keeps ESPHome's licence, which is in `components/hlw8032.licence`.
-
 This project is currently published with no specific licence:
 - It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY
 - As an individual, you are free to learn from it and use it in your own projects
