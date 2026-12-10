@@ -14,7 +14,8 @@ lint config=config:
     uv run ty check scripts
     uv run yamllint .
     uv run python scripts/check_key_order.py
-    uv run esphome config {{config}}
+    uv run esphome --quiet config {{config}}
+    @echo "Configuration is valid"
 
 [arg("config", long, short)]
 build config=config *args:
