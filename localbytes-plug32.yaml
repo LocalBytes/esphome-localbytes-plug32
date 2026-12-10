@@ -5,10 +5,15 @@ substitutions:
 
   throttle_average: 5s
 
+  # Baseline calibration for the hlw8032. The Voltage Divider and Current Resistor
+  # numbers fine-tune around these at runtime via the sensor filters below.
+  voltage_divider: 2.0
+  current_resistor_mohm: 1.0
+
 esphome:
   name: "${name}"
   friendly_name: "${friendly_name}"
-  min_version: 2026.12.0
+  min_version: 2027.1.0-dev
   name_add_mac_suffix: true
   project:
     name: localbytes.plug32
@@ -98,8 +103,7 @@ number:
     optimistic: true
     restore_value: true
     initial_value: 2.0
-    on_value:
-      - lambda: id(power_monitor).set_voltage_divider(x);
+    # Read at runtime by the hlw8032 sensor filters (see the sensor section).
 
   - platform: template
     name: "Current Resistor"
@@ -116,8 +120,7 @@ number:
     optimistic: true
     restore_value: true
     initial_value: 1.0
-    on_value:
-      - lambda: id(power_monitor).set_current_resistor(x / 1000.0f);
+    # Read at runtime by the hlw8032 sensor filters (see the sensor section).
 
 select:
   - platform: template
@@ -224,29 +227,40 @@ sensor:
 
   - platform: hlw8032
     id: power_monitor
-    voltage_divider: 2.0
-    current_resistor: 1mohm
+    # Baseline calibration; the Voltage Divider and Current Resistor numbers
+    # fine-tune around these at runtime via the filters below.
+    voltage_divider: ${voltage_divider}
+    current_resistor: ${current_resistor_mohm}mohm
     voltage:
       name: "Voltage"
       id: voltage
       filters:
+        # Scale by true divider / baseline divider
+        - lambda: 'return x * (id(voltage_divider_number).state / ${voltage_divider}f);'
         - throttle_average: ${throttle_average}
     current:
       name: "Current"
       id: current
       filters:
+        # Scale by baseline resistor / true resistor (mΩ)
+        - lambda: 'return x * (${current_resistor_mohm}f / id(current_resistor_number).state);'
         - throttle_average: ${throttle_average}
     power:
       name: "Power"
       id: power
       filters:
+        # Power scales with divider x (1 / resistor)
+        - lambda: 'return x * (id(voltage_divider_number).state / ${voltage_divider}f) * (${current_resistor_mohm}f / id(current_resistor_number).state);'
         - throttle_average: ${throttle_average}
     apparent_power:
       name: "Power (Apparent)"
       filters:
+        # Apparent power = V x I, so it scales the same as power
+        - lambda: 'return x * (id(voltage_divider_number).state / ${voltage_divider}f) * (${current_resistor_mohm}f / id(current_resistor_number).state);'
         - throttle_average: ${throttle_average}
     power_factor:
       name: "Power Factor"
+      # P / (V x I) is a ratio, so it is unaffected by the scaling above
       filters:
         - throttle_average: ${throttle_average}
 
