@@ -2,7 +2,7 @@ substitutions:
   name: "localbytes-plug32"
   friendly_name: "LocalBytes Plug32"
   main_icon: "power-socket-uk"
-
+  default_state: "RESTORE_DEFAULT_OFF"
   throttle_average: 5s
 
 esphome:
@@ -13,6 +13,13 @@ esphome:
   project:
     name: localbytes.plug32
     version: "0.2.0"
+  includes:
+    - <algorithm>
+    - <cmath>
+    - <numeric>
+    - <vector>
+  on_boot:
+    - script.execute: factory_calibrate
 
 esp32:
   variant: esp32c3
@@ -20,12 +27,51 @@ esp32:
   framework:
     type: esp-idf
 
+globals:
+  - id: jig_found
+    type: bool
+    initial_value: 'false'
+  - id: jig_scanning
+    type: bool
+    initial_value: 'false'
+  - id: jig_scan_received
+    type: bool
+    initial_value: 'false'
+  - id: factory_cal_armed
+    type: bool
+    initial_value: 'false'
+  - id: factory_cal_waiting
+    type: bool
+    initial_value: 'false'
+  - id: cal_press_consumed
+    type: bool
+    initial_value: 'false'
+  - id: cal_collecting
+    type: bool
+    initial_value: 'false'
+  - id: cal_relay_acquired
+    type: bool
+    initial_value: 'false'
+  - id: cal_v_samples
+    type: std::vector<float>
+  - id: cal_p_samples
+    type: std::vector<float>
+  - id: cal_new_divider
+    type: float
+    initial_value: '2.0f'
+  - id: cal_new_resistor
+    type: float
+    initial_value: '1.0f'
+  - id: cal_result
+    type: int
+    initial_value: '0'
+
 external_components:
   - source:
       type: local
       path: components
     components:
-     - hlw8032 # ESPHome@dev + components/hlw8032.patch
+      - hlw8032 # ESPHome@dev + components/hlw8032.patch
 
 factory_reset:
   resets_required: 7
@@ -52,6 +98,53 @@ api:
               state_subscription_only: true
         then:
           - esp32_ble_tracker.stop_scan:
+  actions:
+    - action: calibrate
+      description: "Run power calibration against a known reference load"
+      variables:
+        v_ref:
+          type: float
+          description: "Reference voltage (V)"
+          example: "230.0"
+        p_ref:
+          type: float
+          description: "Reference power (W)"
+          example: "94.464"
+        design_divider:
+          type: float
+          required: false
+          default: 2.0
+          description: "Design voltage divider"
+        design_resistor:
+          type: float
+          required: false
+          default: 1.0
+          description: "Design current resistor (mΩ)"
+        pass_spread:
+          type: float
+          required: false
+          default: 0.02
+          description: "Pass spread threshold"
+        warn_spread:
+          type: float
+          required: false
+          default: 0.05
+          description: "Warn spread threshold"
+        scale_tolerance:
+          type: float
+          required: false
+          default: 0.10
+          description: "Scale tolerance"
+      then:
+        - script.execute:
+            id: calibrate
+            v_ref: !lambda 'return v_ref;'
+            p_ref: !lambda 'return p_ref;'
+            design_divider: !lambda 'return design_divider;'
+            design_resistor: !lambda 'return design_resistor;'
+            pass_spread: !lambda 'return pass_spread;'
+            warn_spread: !lambda 'return warn_spread;'
+            scale_tolerance: !lambda 'return scale_tolerance;'
 
 improv_ble:
   authorizer: button_sensor
@@ -134,7 +227,6 @@ select:
     entity_category: config
     web_server:
       sorting_weight: 10
-
     setup_priority: 850 # Higher priority than the relay (800).
     options:
       # Follows the `default_state` substitution, so a YAML change applies even after a runtime choice.
@@ -146,7 +238,7 @@ select:
             "RESTORE_DEFAULT_ON": "Restore Previous",
             "RESTORE_INVERTED_DEFAULT_OFF": "Restore Toggled",
             "RESTORE_INVERTED_DEFAULT_ON": "Restore Toggled"
-        }[default_state | default("RESTORE_DEFAULT_OFF")] })
+        }[default_state] })
       - "Off"
       - "On"
       - "Restore Previous"
@@ -158,7 +250,7 @@ select:
       - lambda: |-
           using namespace esphome::switch_;
           static const SwitchRestoreMode MODES[] = {
-              SWITCH_${default_state | default("RESTORE_DEFAULT_OFF")},
+              SWITCH_${default_state},
               SWITCH_ALWAYS_OFF,
               SWITCH_ALWAYS_ON,
               SWITCH_RESTORE_DEFAULT_OFF,
@@ -189,10 +281,18 @@ binary_sensor:
       mode: INPUT_PULLUP
       inverted: true
     name: "Button"
+    on_press:
+      - lambda: |-
+          id(cal_press_consumed) = id(factory_cal_waiting) || id(calibrate).is_running();
+          if (id(factory_cal_waiting)) id(factory_cal_armed) = true;
     on_click:
       - if:
           condition:
-            switch.is_on: button_control
+            and:
+              - lambda: return !id(cal_press_consumed) && !id(factory_cal_waiting);
+              - not:
+                  script.is_running: calibrate
+              - switch.is_on: button_control
           then:
             - switch.toggle: relay
 
@@ -224,6 +324,23 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
 
+text_sensor:
+  - platform: wifi_info
+    scan_results:
+      id: jig_scan_results
+      internal: true
+      on_value:
+        - lambda: |-
+            if (!id(jig_scanning)) return;
+            id(jig_scan_received) = true;
+            // The text state is truncated; inspect the full scan results instead.
+            for (const auto &result : esphome::wifi::global_wifi_component->get_scan_result()) {
+              if (result.get_ssid() == "LOCALBYTES_230") {
+                id(jig_found) = true;
+                break;
+              }
+            }
+
 sensor:
   - platform: wifi_signal
     name: "WiFi Status"
@@ -236,6 +353,10 @@ sensor:
     voltage:
       name: "Voltage"
       id: voltage
+      on_raw_value:
+        - lambda: |-
+            if (id(cal_collecting) && std::isfinite(x) && id(cal_v_samples).size() < 40)
+              id(cal_v_samples).push_back(x);
       filters:
         - throttle_average: ${throttle_average}
     current:
@@ -246,6 +367,10 @@ sensor:
     power:
       name: "Power"
       id: power
+      on_raw_value:
+        - lambda: |-
+            if (id(cal_collecting) && std::isfinite(x) && id(cal_p_samples).size() < 40)
+              id(cal_p_samples).push_back(x);
       filters:
         - throttle_average: ${throttle_average}
     apparent_power:
@@ -307,3 +432,275 @@ button:
     name: "Restart with Factory Default Settings"
     web_server:
       sorting_weight: 60
+
+script:
+  - id: calibrate
+    mode: single
+    parameters:
+      v_ref: float
+      p_ref: float
+      design_divider: float
+      design_resistor: float
+      pass_spread: float
+      warn_spread: float
+      scale_tolerance: float
+    then:
+      - lambda: |-
+          id(cal_v_samples).clear();
+          id(cal_p_samples).clear();
+          id(cal_result) = 0;
+          if (!std::isfinite(v_ref) || v_ref <= 0 ||
+              !std::isfinite(p_ref) || p_ref <= 0 ||
+              !std::isfinite(design_divider) || design_divider <= 0 ||
+              !std::isfinite(design_resistor) || design_resistor <= 0 ||
+              !std::isfinite(pass_spread) || pass_spread < 0 ||
+              !std::isfinite(warn_spread) || warn_spread < pass_spread ||
+              !std::isfinite(scale_tolerance) || scale_tolerance < 0) {
+            ESP_LOGE("calibrate", "Invalid calibration parameters");
+            id(cal_result) = 2;
+          }
+      - if:
+          condition:
+            lambda: return id(cal_result) == 2;
+          then:
+            - script.stop: calibrate
+      # MEASURE: turn on relay and allow HLW8032 UART frames + load to settle
+      - lambda: id(cal_relay_acquired) = true;
+      - switch.turn_on: relay
+      - delay: 500ms
+      - lambda: id(cal_collecting) = true;
+      - script.execute: calibration_progress
+      - delay: 3s
+      - wait_until:
+          condition:
+            lambda: return id(cal_v_samples).size() >= 10 && id(cal_p_samples).size() >= 10;
+          timeout: 7s
+      - lambda: id(cal_collecting) = false;
+      - script.stop: calibration_progress
+      - switch.turn_off: relay
+      - lambda: id(cal_relay_acquired) = false;
+      # RESULT: compute spread + calibration math with NaN / zero guards
+      - lambda: |-
+          auto &v_samples = id(cal_v_samples);
+          auto &p_samples = id(cal_p_samples);
+          if (v_samples.size() < 10 || p_samples.size() < 10) {
+            ESP_LOGE("calibrate", "Insufficient valid sensor samples");
+            id(cal_result) = 2;
+            return;
+          }
+          float v_min = *std::min_element(v_samples.begin(), v_samples.end());
+          float v_max = *std::max_element(v_samples.begin(), v_samples.end());
+          float p_min = *std::min_element(p_samples.begin(), p_samples.end());
+          float p_max = *std::max_element(p_samples.begin(), p_samples.end());
+          float v_mean = std::accumulate(v_samples.begin(), v_samples.end(), 0.0f) / v_samples.size();
+          float p_mean = std::accumulate(p_samples.begin(), p_samples.end(), 0.0f) / p_samples.size();
+          if (!std::isfinite(v_mean) || !std::isfinite(p_mean) || v_mean <= 1.0f || p_mean <= 0.1f) {
+            ESP_LOGE("calibrate", "Measured voltage or power too low (v=%.2f, p=%.2f)", v_mean, p_mean);
+            id(cal_result) = 2;
+            return;
+          }
+          float v_spread = (v_max - v_min) / v_mean;
+          float p_spread = (p_max - p_min) / p_mean;
+          float worst_spread = std::max(v_spread, p_spread);
+          float old_divider = id(voltage_divider_number).state;
+          float old_resistor = id(current_resistor_number).state;
+          if (!std::isfinite(old_divider) || old_divider <= 0 ||
+              !std::isfinite(old_resistor) || old_resistor <= 0) {
+            ESP_LOGE("calibrate", "Invalid existing calibration values");
+            id(cal_result) = 2;
+            return;
+          }
+          float new_divider = std::round(old_divider * v_ref / v_mean / 0.005f) * 0.005f;
+          float p_at_new = p_mean * new_divider / old_divider;
+          float new_resistor = std::round(old_resistor * p_at_new / p_ref / 0.005f) * 0.005f;
+          if (!std::isfinite(new_divider) ||
+              new_divider < id(voltage_divider_number).traits.get_min_value() ||
+              new_divider > id(voltage_divider_number).traits.get_max_value() ||
+              !std::isfinite(new_resistor) ||
+              new_resistor < id(current_resistor_number).traits.get_min_value() ||
+              new_resistor > id(current_resistor_number).traits.get_max_value()) {
+            ESP_LOGE("calibrate", "Calculated calibration values are out of range");
+            id(cal_result) = 2;
+            return;
+          }
+          id(cal_new_divider) = new_divider;
+          id(cal_new_resistor) = new_resistor;
+          if (worst_spread <= pass_spread) id(cal_result) = 0;
+          else if (worst_spread <= warn_spread) id(cal_result) = 1;
+          else id(cal_result) = 2;
+          if (std::abs(new_divider - design_divider) / design_divider > scale_tolerance) id(cal_result) = 2;
+          if (std::abs(new_resistor - design_resistor) / design_resistor > scale_tolerance) id(cal_result) = 2;
+          ESP_LOGI("calibrate", "Result %d: voltage %.2f V, power %.2f W, spread %.2f%%, divider %.3f, resistor %.3f mOhm",
+                   id(cal_result), v_mean, p_mean, worst_spread * 100.0f, new_divider, new_resistor);
+      # Write new values only if calibration passed or warned (cal_result != 2)
+      - if:
+          condition:
+            lambda: return id(cal_result) != 2;
+          then:
+            - number.set:
+                id: voltage_divider_number
+                value: !lambda 'return id(cal_new_divider);'
+            - number.set:
+                id: current_resistor_number
+                value: !lambda 'return id(cal_new_resistor);'
+            - lambda: |-
+                if (!esphome::global_preferences->sync()) {
+                  ESP_LOGE("calibrate", "Saving failed; calibration values may be partially persisted");
+                  id(cal_result) = 2;
+                }
+      # Result LED (held 15s)
+      - if:
+          condition:
+            lambda: return id(cal_result) == 0;
+          then:
+            - output.turn_on: wifi_led
+            - output.turn_off: relay_led
+            - delay: 15s
+      - if:
+          condition:
+            lambda: return id(cal_result) == 1;
+          then:
+            - output.turn_on: wifi_led
+            - output.turn_on: relay_led
+            - delay: 15s
+      - if:
+          condition:
+            lambda: return id(cal_result) == 2;
+          then:
+            - output.turn_off: wifi_led
+            - repeat:
+                count: 30
+                then:
+                  - output.turn_on: relay_led
+                  - delay: 250ms
+                  - output.turn_off: relay_led
+                  - delay: 250ms
+      - script.execute: calibration_cleanup
+    on_stop:
+      - script.execute: calibration_cleanup
+
+  - id: calibration_cleanup
+    then:
+      - lambda: id(cal_collecting) = false;
+      - script.stop: calibration_progress
+      - if:
+          condition:
+            lambda: return id(cal_relay_acquired);
+          then:
+            - switch.turn_off: relay
+            - lambda: id(cal_relay_acquired) = false;
+      - if:
+          condition:
+            switch.is_on: relay
+          then:
+            - output.turn_on: relay_led
+          else:
+            - output.turn_off: relay_led
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - output.turn_on: wifi_led
+          else:
+            - output.turn_off: wifi_led
+
+  - id: calibration_progress
+    then:
+      - while:
+          condition:
+            lambda: return id(cal_collecting);
+          then:
+            - output.turn_off: wifi_led
+            - delay: 250ms
+            - output.turn_on: wifi_led
+            - delay: 250ms
+
+  - id: factory_calibrate
+    mode: single
+    then:
+      - lambda: |-
+          id(factory_cal_armed) = false;
+          id(factory_cal_waiting) = false;
+      - delay: 20s
+      - if:
+          condition:
+            lambda: return esphome::wifi::global_wifi_component->has_sta();
+          then:
+            - script.stop: factory_calibrate
+      - lambda: |-
+          id(jig_found) = false;
+          id(jig_scanning) = true;
+      - repeat:
+          count: 12
+          then:
+            - if:
+                condition:
+                  lambda: return !id(jig_found);
+                then:
+                  - if:
+                      condition:
+                        lambda: return esphome::wifi::global_wifi_component->has_sta();
+                      then:
+                        - script.stop: factory_calibrate
+                  - lambda: |-
+                      id(jig_scan_received) = false;
+                      esphome::wifi::global_wifi_component->start_scanning();
+                  - delay: 10s
+                  - if:
+                      condition:
+                        lambda: return !id(jig_scan_received);
+                      then:
+                        - logger.log:
+                            level: WARN
+                            format: "Factory jig scan returned no results or was interrupted"
+      - lambda: id(jig_scanning) = false;
+      - if:
+          condition:
+            lambda: return id(jig_found) && !esphome::wifi::global_wifi_component->has_sta();
+          then:
+            - lambda: id(factory_cal_waiting) = true;
+            - repeat:
+                count: 30
+                then:
+                  - if:
+                      condition:
+                        lambda: return esphome::wifi::global_wifi_component->has_sta();
+                      then:
+                        - script.stop: factory_calibrate
+                  - if:
+                      condition:
+                        lambda: return !id(factory_cal_armed);
+                      then:
+                        - output.turn_on: wifi_led
+                        - delay: 250ms
+                        - output.turn_off: wifi_led
+                        - delay: 250ms
+            - script.execute: factory_calibration_cleanup
+            - if:
+                condition:
+                  lambda: return id(factory_cal_armed) && !esphome::wifi::global_wifi_component->has_sta();
+                then:
+                  - script.execute:
+                      id: calibrate
+                      v_ref: 230.0
+                      p_ref: 94.464
+                      design_divider: 2.0
+                      design_resistor: 1.0
+                      pass_spread: 0.02
+                      warn_spread: 0.05
+                      scale_tolerance: 0.10
+    on_stop:
+      - script.execute: factory_calibration_cleanup
+
+  - id: factory_calibration_cleanup
+    then:
+      - lambda: |-
+          id(jig_scanning) = false;
+          id(factory_cal_waiting) = false;
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - output.turn_on: wifi_led
+          else:
+            - output.turn_off: wifi_led
